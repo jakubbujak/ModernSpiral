@@ -101,8 +101,8 @@ void SpiralLookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int
     g.fillPath (p);
 }
 
-juce::Font SpiralLookAndFeel::getComboBoxFont (juce::ComboBox& b)   { return uiFont (b.getHeight() * 0.46f); }
-juce::Font SpiralLookAndFeel::getTextButtonFont (juce::TextButton&, int h) { return uiFont (h * 0.42f, true); }
+juce::Font SpiralLookAndFeel::getComboBoxFont (juce::ComboBox& b)   { return uiFont ((float) b.getHeight() * 0.46f); }
+juce::Font SpiralLookAndFeel::getTextButtonFont (juce::TextButton&, int h) { return uiFont ((float) h * 0.42f, true); }
 
 void SpiralLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
 {

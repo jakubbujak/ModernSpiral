@@ -21,7 +21,7 @@ void SpiralAnalyzer::configure (double sr)
     if (sr <= 0.0)
         sr = 44100.0;
 
-    if (sr == sampleRate && fft != nullptr)
+    if (juce::exactlyEqual (sr, sampleRate) && fft != nullptr)   // exact match intended: cache key
         return;
 
     sampleRate = sr;

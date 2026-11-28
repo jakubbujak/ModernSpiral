@@ -19,8 +19,9 @@ public:
 
         bool operator== (const Geometry& o) const noexcept
         {
-            return size == o.size && fftSize == o.fftSize && sampleRate == o.sampleRate
-                && a4 == o.a4 && bandStyle == o.bandStyle;
+            // Exact comparison intended: this is a cache key, not a numeric tolerance test.
+            return size == o.size && fftSize == o.fftSize && juce::exactlyEqual (sampleRate, o.sampleRate)
+                && juce::exactlyEqual (a4, o.a4) && bandStyle == o.bandStyle;
         }
     };
 

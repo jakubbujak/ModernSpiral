@@ -23,7 +23,7 @@ public:
         : left  (new std::atomic<float>[capacity]),
           right (new std::atomic<float>[capacity])
     {
-        for (int i = 0; i < capacity; ++i)
+        for (size_t i = 0; i < static_cast<size_t> (capacity); ++i)
         {
             left[i].store  (0.0f, std::memory_order_relaxed);
             right[i].store (0.0f, std::memory_order_relaxed);

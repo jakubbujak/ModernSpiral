@@ -78,9 +78,10 @@ RGB12 shade (double amplitude, const RGBf& base) noexcept
     const double iv = std::pow (amplitude, 1.5) * 2047.5;
     const int intensity = iv >= 12285.0 ? 12285 : static_cast<int> (iv);
 
-    auto r = static_cast<uint32_t> (intensity * base.r);
-    auto g = static_cast<uint32_t> (intensity * base.g);
-    auto b = static_cast<uint32_t> (intensity * base.b);
+    const auto fi = static_cast<float> (intensity);
+    auto r = static_cast<uint32_t> (fi * base.r);
+    auto g = static_cast<uint32_t> (fi * base.g);
+    auto b = static_cast<uint32_t> (fi * base.b);
     spill (r, g, b);
 
     return { uint16_t (std::min (r, 4095u)), uint16_t (std::min (g, 4095u)), uint16_t (std::min (b, 4095u)), 0 };

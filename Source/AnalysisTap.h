@@ -73,5 +73,5 @@ public:
 
 private:
     std::unique_ptr<std::atomic<float>[]> left, right;
-    alignas (64) std::atomic<uint64_t> writePos { 0 };
+    std::atomic<uint64_t> writePos { 0 };
 };

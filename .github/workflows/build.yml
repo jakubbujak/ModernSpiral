@@ -1,0 +1,51 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows }
+          - { os: macos-14,       name: macos }
+          - { os: ubuntu-22.04,   name: linux }
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libjack-jackd2-dev libx11-dev \
+            libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Bit-exact pass-through test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload plug-ins
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModernSpiral-${{ matrix.name }}
+          path: |
+            build/ModernSpiral_artefacts/Release/VST3
+            build/ModernSpiral_artefacts/Release/AU
+            build/ModernSpiral_artefacts/Release/LV2
+            build/ModernSpiral_artefacts/Release/Standalone
+            build/ModernSpiral_artefacts/VST3
+            build/ModernSpiral_artefacts/LV2
+            build/ModernSpiral_artefacts/Standalone
+          if-no-files-found: warn

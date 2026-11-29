@@ -133,7 +133,7 @@ endif()
 if(APPLE AND MODERNSPIRAL_AU)
     FetchContent_Declare(audiounitsdk
         GIT_REPOSITORY https://github.com/apple/AudioUnitSDK.git
-        GIT_TAG        AudioUnitSDK-1.4.0
+        GIT_TAG        AudioUnitSDK-1.3.0
         GIT_SHALLOW    TRUE)
     FetchContent_GetProperties(audiounitsdk)
     if(NOT audiounitsdk_POPULATED)

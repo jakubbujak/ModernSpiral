@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Configure (Xcode, AUv2 wrapper)
-        run: cmake -B build-au -G Xcode -DMODERNSPIRAL_AU=ON -DSMTG_RUN_VST_VALIDATOR=OFF
+        run: cmake -B build-au -G Xcode -DMODERNSPIRAL_AU=ON -DSMTG_RUN_VST_VALIDATOR=OFF -DSMTG_CODE_SIGN_IDENTITY_MAC=- -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=-
       - name: Build AU
         run: cmake --build build-au --config Release --target ModernSpiral_AU -- -quiet
       - name: Locate component

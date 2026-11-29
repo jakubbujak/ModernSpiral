@@ -129,6 +129,18 @@ public:
 
     float getScale() const override { return scale; }
 
+    bool forwardKey (uint32_t codepoint, ui::Key key) override
+    {
+        if (! editor.wantsKeyboard()) return false;
+        ui::InputEvent e;
+        e.type = key != ui::Key::NoKey ? ui::InputEvent::KeyDown : ui::InputEvent::Char;
+        e.key = key;
+        e.codepoint = codepoint;
+        editor.pushEvent (e);
+        SetEvent (wake);
+        return true;
+    }
+
 private:
     static void registerClass()
     {
@@ -192,6 +204,15 @@ private:
             while (running.load())
             {
                 const double now = std::chrono::duration<double> (clock::now() - t0).count();
+                // Hidden or minimised (closed mixer slot, other window on top in a tab): no work.
+                const HWND root = GetAncestor (hwnd, GA_ROOT);
+                if (! IsWindowVisible (hwnd) || (root != nullptr && IsIconic (root)))
+                {
+                    drainIfNeeded();
+                    WaitForSingleObject (wake, 100);
+                    nextFrame = clock::now();
+                    continue;
+                }
                 if (editor.frame (now))
                     SwapBuffers (dc);
 
@@ -232,6 +253,7 @@ private:
 
     void drain()
     {
+        savePending = false;
         ui::UiCommand c;
         while (pending.pop (c))
         {
@@ -244,8 +266,21 @@ private:
                     if (host.requestResize (c.width, c.height))
                         setLogicalSize (c.width, c.height);
                     break;
+                case ui::UiCommand::Focus:
+                    previousFocus = SetFocus (hwnd);
+                    break;
+                case ui::UiCommand::Unfocus:
+                    if (GetFocus() == hwnd)
+                        SetFocus (previousFocus != nullptr && IsWindow (previousFocus) ? previousFocus : GetParent (hwnd));
+                    previousFocus = nullptr;
+                    break;
+                case ui::UiCommand::SavePrefs:
+                    savePending = true;
+                    break;
             }
         }
+        if (savePending)
+            core.savePreferences();
     }
 
     void sendInput (ui::InputEvent::Type t, LPARAM lp, WPARAM wp, float wheel = 0.0f, bool dbl = false, bool screenCoords = false)
@@ -259,6 +294,7 @@ private:
         e.wheel = wheel;
         e.doubleClick = dbl;
         e.shift = (GET_KEYSTATE_WPARAM (wp) & MK_SHIFT) != 0;
+        e.ctrl = (GET_KEYSTATE_WPARAM (wp) & MK_CONTROL) != 0;
         editor.pushEvent (e);
         SetEvent (wake);
     }
@@ -310,6 +346,7 @@ private:
                         case ui::Cursor::Hand: id = IDC_HAND; break;
                         case ui::Cursor::ResizeNWSE: id = IDC_SIZENWSE; break;
                         case ui::Cursor::Grab: id = IDC_SIZEALL; break;
+                        case ui::Cursor::Text: id = IDC_IBEAM; break;
                         default: break;
                     }
                     SetCursor (LoadCursorW (nullptr, id));
@@ -319,6 +356,45 @@ private:
             case WM_DRAIN:
                 drain();
                 return 0;
+            case WM_GETDLGCODE:
+                return DLGC_WANTALLKEYS | DLGC_WANTCHARS;
+            case WM_CHAR:
+                if (editor.wantsKeyboard())
+                {
+                    ui::InputEvent e;
+                    e.type = ui::InputEvent::Char;
+                    e.codepoint = (uint32_t) wp;
+                    editor.pushEvent (e);
+                    SetEvent (wake);
+                    return 0;
+                }
+                break;
+            case WM_KEYDOWN:
+                if (editor.wantsKeyboard())
+                {
+                    ui::Key k = ui::Key::NoKey;
+                    switch (wp)
+                    {
+                        case VK_RETURN: k = ui::Key::Enter; break;
+                        case VK_ESCAPE: k = ui::Key::Escape; break;
+                        case VK_BACK:   k = ui::Key::Backspace; break;
+                        case VK_DELETE: k = ui::Key::Delete; break;
+                        case VK_LEFT:   k = ui::Key::Left; break;
+                        case VK_RIGHT:  k = ui::Key::Right; break;
+                        case VK_TAB:    k = ui::Key::Tab; break;
+                        default: break;
+                    }
+                    if (k != ui::Key::NoKey)
+                    {
+                        ui::InputEvent e;
+                        e.type = ui::InputEvent::KeyDown;
+                        e.key = k;
+                        editor.pushEvent (e);
+                        SetEvent (wake);
+                    }
+                    return 0;   // swallow keys while typing a value
+                }
+                break;
             case WM_SIZE:
                 return 0;
             case WM_ERASEBKGND:
@@ -356,7 +432,8 @@ private:
     HANDLE wake = CreateEventW (nullptr, FALSE, FALSE, nullptr);
     std::thread renderThread;
     std::atomic<bool> running { false };
-    bool tracking = false;
+    bool tracking = false, savePending = false;
+    HWND previousFocus = nullptr;
     int logicalW = 0, logicalH = 0;
     float scale = 1.0f, scaleHint = 0.0f;
 };

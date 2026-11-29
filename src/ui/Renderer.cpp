@@ -39,6 +39,7 @@ void main()
 const char* const kFS = R"(#version 330 core
 in vec2 vLocal; in vec2 vHalf; in vec4 vShape; in vec2 vArc; in vec4 vC0; in vec4 vC1; in vec2 vGrad;
 uniform sampler2D uAtlas;
+uniform sampler2D uLayer;
 out vec4 fragColour;
 const float TWO_PI = 6.28318530718;
 
@@ -60,6 +61,11 @@ void main()
     else
         col = mix (vC0, vC1, clamp (dot (vLocal, vGrad) * 0.5 + 0.5, 0.0, 1.0));
 
+    if (kind > 5.5)                         // cached layer (premultiplied)
+    {
+        fragColour = texture (uLayer, vLocal) * vC0.a;
+        return;
+    }
     if (kind > 2.5 && kind < 3.5)          // text
     {
         float a = texture (uAtlas, vLocal).r * col.a;
@@ -155,6 +161,7 @@ bool Renderer::init()
     if (! program) return false;
     uViewport = f.GetUniformLocation (program, "uViewport");
     uAtlas = f.GetUniformLocation (program, "uAtlas");
+    uLayer = f.GetUniformLocation (program, "uLayer");
 
     f.GenVertexArrays (1, &vao);
     f.BindVertexArray (vao);
@@ -190,22 +197,26 @@ void Renderer::shutdown()
     atlas = vbo = vao = program = 0;
 }
 
-bool Renderer::setScale (float s)
+bool Renderer::setScale (float s, float ui)
 {
     pxScale = std::max (0.5f, s);
-    if (std::abs (pxScale - bakedScale) < 0.01f && ! faces.empty())
+    ui = std::max (0.25f, ui);
+    if (std::abs (pxScale - bakedScale) < 0.001f && std::abs (ui - bakedUi) < 0.001f && ! faces.empty())
         return true;
 
+    // Base sizes used by the editor (at 100 % zoom); baked at size * ui so they are pixel exact.
     struct Want { float size; int weight; };
     static const Want wants[] = {
-        { 10, 1 }, { 11, 1 }, { 12, 1 }, { 13, 1 }, { 15, 1 }, { 18, 1 },
-        { 11, 0 }, { 12, 0 }, { 13, 0 },
-        { 13, 2 }, { 15, 2 }, { 18, 2 }, { 30, 2 },
+        { 7.5f, 1 }, { 8.5f, 1 }, { 9.5f, 1 }, { 10.5f, 1 }, { 11.5f, 1 }, { 12.5f, 1 },
+        { 10.5f, 0 }, { 11.5f, 0 },
+        { 10.5f, 2 }, { 12.5f, 2 }, { 15.0f, 2 }, { 18.0f, 2 },
+        { 8.0f, 3 }, { 21.0f, 3 },
     };
-    const unsigned char* ttf[3] = { fonts::interRegular, fonts::interSemiBold, fonts::interBold };
+    const unsigned char* ttf[4] = { fonts::interRegular, fonts::interSemiBold, fonts::interBold, fonts::interBlack };
 
-    const int dim = pxScale > 1.6f ? 4096 : 2048;
-    const unsigned oversample = pxScale > 1.6f ? 1u : 2u;
+    const float total = pxScale * ui;
+    const int dim = total > 2.2f ? 4096 : (total > 1.1f ? 2048 : 1024);
+    const unsigned oversample = total > 1.6f ? 1u : 2u;
     std::vector<unsigned char> bitmap ((size_t) dim * (size_t) dim, 0);
 
     stbtt_pack_context pc;
@@ -217,7 +228,7 @@ bool Renderer::setScale (float s)
     for (const auto& w : wants)
     {
         stbtt_packedchar pcs[96];
-        const float px = w.size * pxScale;
+        const float px = w.size * ui * pxScale;
         if (! stbtt_PackFontRange (&pc, ttf[w.weight], 0, px, kFirstChar, 96, pcs))
             continue;
 
@@ -227,7 +238,7 @@ bool Renderer::setScale (float s)
         stbtt_GetFontVMetrics (&info, &asc, &desc, &gap);
 
         Face face;
-        face.size = w.size;
+        face.size = w.size * ui;
         face.weight = w.weight;
         face.ascent = (float) asc * stbtt_ScaleForPixelHeight (&info, px) / pxScale;
         for (int i = 0; i < 96; ++i)
@@ -251,6 +262,7 @@ bool Renderer::setScale (float s)
     f.TexParameteri (TEXTURE_2D, TEXTURE_WRAP_T, (GLint) CLAMP_TO_EDGE);
     f.PixelStorei (UNPACK_ALIGNMENT, 4);
     bakedScale = pxScale;
+    bakedUi = ui;
     return ! faces.empty();
 }
 
@@ -271,6 +283,7 @@ void Renderer::flush()
     f.UseProgram (program);
     f.Uniform2f (uViewport, (float) fbW / pxScale, (float) fbH / pxScale);
     f.Uniform1i (uAtlas, 0);
+    f.Uniform1i (uLayer, 1);
     f.ActiveTexture (TEXTURE0);
     f.BindTexture (TEXTURE_2D, atlas);
     f.BindVertexArray (vao);
@@ -310,6 +323,76 @@ void Renderer::quad (float cx, float cy, float hw, float hh, float margin, float
         v[i].gx = gx; v[i].gy = gy;
     }
     verts.insert (verts.end(), { v[0], v[1], v[2], v[0], v[2], v[3] });
+}
+
+bool Renderer::beginLayer (Layer& l)
+{
+    flush();
+    if (l.fbo == 0 || l.w != fbW || l.h != fbH)
+    {
+        deleteLayer (l);
+        f.GenTextures (1, &l.tex);
+        f.ActiveTexture (TEXTURE1);
+        f.BindTexture (TEXTURE_2D, l.tex);
+        f.TexImage2D (TEXTURE_2D, 0, (GLint) RGBA8, fbW, fbH, 0, RGBA, UNSIGNED_BYTE, nullptr);
+        f.TexParameteri (TEXTURE_2D, TEXTURE_MIN_FILTER, (GLint) NEAREST);
+        f.TexParameteri (TEXTURE_2D, TEXTURE_MAG_FILTER, (GLint) NEAREST);
+        f.TexParameteri (TEXTURE_2D, TEXTURE_WRAP_S, (GLint) CLAMP_TO_EDGE);
+        f.TexParameteri (TEXTURE_2D, TEXTURE_WRAP_T, (GLint) CLAMP_TO_EDGE);
+        f.ActiveTexture (TEXTURE0);
+        f.GenFramebuffers (1, &l.fbo);
+        f.BindFramebuffer (FRAMEBUFFER, l.fbo);
+        f.FramebufferTexture2D (FRAMEBUFFER, COLOR_ATTACHMENT0, TEXTURE_2D, l.tex, 0);
+        if (f.CheckFramebufferStatus (FRAMEBUFFER) != FRAMEBUFFER_COMPLETE)
+        {
+            f.BindFramebuffer (FRAMEBUFFER, 0);
+            deleteLayer (l);
+            return false;
+        }
+        l.w = fbW;
+        l.h = fbH;
+    }
+    f.BindFramebuffer (FRAMEBUFFER, l.fbo);
+    f.Viewport (0, 0, fbW, fbH);
+    f.ClearColor (0, 0, 0, 0);
+    f.Clear (COLOR_BUFFER_BIT);
+    return true;
+}
+
+void Renderer::endLayer()
+{
+    flush();
+    f.BindFramebuffer (FRAMEBUFFER, 0);
+    f.Viewport (0, 0, fbW, fbH);
+}
+
+void Renderer::drawLayer (const Layer& l)
+{
+    if (! l.tex) return;
+    flush();
+    f.ActiveTexture (TEXTURE1);
+    f.BindTexture (TEXTURE_2D, l.tex);
+    f.ActiveTexture (TEXTURE0);
+    const float W = (float) fbW / pxScale, H = (float) fbH / pxScale;
+    Vertex v[4];
+    const float px[4] = { 0, W, W, 0 }, py[4] = { 0, 0, H, H };
+    const float u[4] = { 0, 1, 1, 0 }, t[4] = { 1, 1, 0, 0 };   // GL textures are bottom-up
+    for (int i = 0; i < 4; ++i)
+    {
+        v[i] = {};
+        v[i].x = px[i]; v[i].y = py[i]; v[i].lx = u[i]; v[i].ly = t[i];
+        v[i].hw = 1; v[i].hh = 1; v[i].kind = 6; v[i].feather = 1;
+        v[i].c0[3] = v[i].c1[3] = 1.0f;
+    }
+    verts.insert (verts.end(), { v[0], v[1], v[2], v[0], v[2], v[3] });
+    flush();
+}
+
+void Renderer::deleteLayer (Layer& l)
+{
+    if (l.fbo) f.DeleteFramebuffers (1, &l.fbo);
+    if (l.tex) f.DeleteTextures (1, &l.tex);
+    l = {};
 }
 
 void Renderer::rect (Rect r, float radius, const Paint& p)

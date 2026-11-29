@@ -20,6 +20,7 @@ enum ParamId : uint32_t
     kDecay,        // visual persistence 0..0.98
     kTuning,       // A4 reference, 415..466 Hz
     kFreeze,       // hold picture
+    kTheme,        // 0 light, 1 dark
     kNumParams
 };
 
@@ -34,12 +35,13 @@ struct ParamInfo
 };
 
 inline constexpr std::array<ParamInfo, kNumParams> kParams { {
-    { "gain",   "Colour Gain", "x",  0.0,   40.0,  1.0,   0, true  },
+    { "gain",   "Colour Gain", "x",  0.0,   40.0,  2.9,   0, true  },
     { "bands",  "Band Style",  "",   0.0,   1.0,   0.0,   1, false },
     { "colour", "Colour Mode", "",   0.0,   1.0,   0.0,   1, false },
-    { "decay",  "Persistence", "%",  0.0,   0.98,  0.0,   0, false },
+    { "decay",  "Persistence", "%",  0.0,   0.98,  0.5,   0, false },
     { "tuning", "A4 Tuning",   "Hz", 415.0, 466.0, 440.0, 0, false },
     { "freeze", "Freeze",      "",   0.0,   1.0,   0.0,   1, false },
+    { "theme",  "Theme",       "",   0.0,   1.0,   0.0,   1, false },
 } };
 
 // Gain uses a skewed curve so 2.0 x sits at the knob centre (0..40 is a huge range).
@@ -86,6 +88,7 @@ inline std::string toText (uint32_t id, double plain)
         case kDecay:      std::snprintf (buf, sizeof buf, "%d %%", (int) std::lround (plain * 100.0)); break;
         case kTuning:     std::snprintf (buf, sizeof buf, "%.1f Hz", plain); break;
         case kFreeze:     return plain > 0.5 ? "On" : "Off";
+        case kTheme:      return plain > 0.5 ? "Dark" : "Light";
         default:          buf[0] = 0; break;
     }
     return buf;
@@ -97,6 +100,7 @@ inline bool fromText (uint32_t id, const char* text, double& plainOut) noexcept
     if (id == kBandStyle)  { plainOut = (text[0] == 'S' && text[1] == 'h') || text[0] == '1' ? 1.0 : 0.0; return true; }
     if (id == kColourMode) { plainOut = (text[0] == 'S' || text[0] == '1') ? 1.0 : 0.0; return true; }
     if (id == kFreeze)     { plainOut = (text[0] == 'O' && text[1] == 'n') || text[0] == '1' ? 1.0 : 0.0; return true; }
+    if (id == kTheme)      { plainOut = (text[0] == 'D' || text[0] == 'd' || text[0] == '1') ? 1.0 : 0.0; return true; }
     char* end = nullptr;
     double v = std::strtod (text, &end);
     if (end == text) return false;

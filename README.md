@@ -1,76 +1,98 @@
 # Modern Spiral
 
-A ground-up, framework-free rebuild of the *Photosounder Spiral (Computer Music edition)*
-pitch-spiral analyser. The original `SpiralCM.dll` was reverse engineered with Ghidra/REA;
-the recovered algorithm is documented in [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md).
+**A free, open-source pitch-spiral spectrum analyser for VST3, CLAP and AU on Windows, macOS
+and Linux.** It is a clean-room rebuild of the *Computer Music* edition of Photosounder Spiral,
+reconstructed by reverse engineering and written from scratch in plain C++ with a GPU-rendered UI.
 
-One octave per turn, C at 12 o'clock: a pitch always lands at the same angle, so chords,
-harmonics and tuning are visible at a glance. Colours follow the original exactly
-(hue = 2.5·t² over 20 Hz–22 kHz, equal-luminance wheel, sRGB display transfer): red bass,
-green mids, blue highs.
+> **About the original.** [Photosounder Spiral](https://photosounder.com/spiral/) is a music
+> analysis plug-in by Michel Rouzic (Photosounder). It coils the spectrum into a spiral inside
+> a chromatic circle, so every note has a fixed angle. A free cut-down build, `SpiralCM.dll`
+> (2018, 32-bit Windows VST2), was given away with *Computer Music* magazine. That build is what
+> this project reverse engineered. The commercial Spiral (US$99) does much more: stereo-position
+> colours, slowed-down playback of recorded audio, adjustable analysis resolution, a rotatable
+> view so the scale root sits on top, and harmonic overlays. **If you like the idea, support the
+> author and buy the real thing.** Modern Spiral is not affiliated with Photosounder; it contains
+> no code or artwork from the original.
 
-## Audio is never touched
+## Reading the spiral
 
-* `process()` copies input to output only when the host uses separate buffers (`memcpy`,
-  NaN payloads preserved); in place it does nothing. 32- and 64-bit processing, zero latency,
-  zero tail, no parameter affects audio.
-* The audio thread's only extra work is writing samples into a wait-free ring buffer, and only
-  while an editor is open.
-* `PassthroughTest` (ctest) checks bit-exactness with random values, denormals, ±0, ±inf,
-  NaN payloads and extremes; float and double; 1, 2 and 6 channels; in place and out of place;
-  four sample rates. The Steinberg VST3 validator also runs in CI.
+* **One turn = one octave.** C is at 12 o'clock and pitch rises clockwise and outwards. The
+  same note in every octave lines up on the same spoke.
+* **Colour = frequency** with equal perceived brightness: red bass, yellow-green mids,
+  blue highs (or *Stereo* mode: red left, green centre, blue right).
+* **Brightness = level**, tilted by about +3.6 dB/oct so that a typical mix reads evenly.
+* Note names glow with the energy of their pitch class. The strongest pitch is shown top
+  right; hover the disc and the pitch under the cursor (note, Hz, cents) appears bottom left.
 
-## Light on the host
+## Features
 
-* No framework. Plain C++20 core, own FFT, own OpenGL 3.3 renderer.
-* Everything visual runs on a dedicated render thread: the FFT (one complex FFT for both
-  channels), the colour table, and the GPU drawing (spiral fragment shader plus a signed-distance
-  vector UI shader). The host's UI thread only forwards mouse input.
-* Silence, idle and freeze cost almost nothing (no FFT, no redraw).
+* **Bit-exact pass-through.** Audio is never modified (32- and 64-bit, any matching channel
+  layout, zero latency). Verified by a test suite and the Steinberg validator in CI.
+* **Faithful.** Same spiral mapping, FFT window, spectral tilt, colour wheel, highlight
+  roll-off and sRGB transfer as the original. See [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md).
+* **Light.** Analysis and drawing run on their own render thread on the GPU. The static UI is
+  cached, silence and hidden windows cost almost nothing, and the host UI thread is never blocked.
+* **Modern UI.** Resizable 70 to 300 %, HiDPI-sharp, light and dark themes. It keeps the
+  original's layout (centred disc, note ring, Colour Gain card in the corner).
+* **Remembers you.** Your last settings and window size become the defaults for new instances.
+  Projects still recall their own state.
 
-## UI
+## Controls
 
-The layout follows the original: light panel, round bezel, note names around the disc, Colour
-Gain knob card in the corner. Modern touches:
+| Control | Action |
+|---|---|
+| Colour Gain knob | drag (Shift = fine), mouse wheel, **double-click = type a value**, Ctrl/Cmd-click = reset |
+| ❄ button | freeze the picture |
+| ☰ button | Display panel: Frequency/Stereo colours, Smooth/Sharp bands, Light/Dark theme, Persistence, A4 tuning |
+| Persistence / A4 | drag or wheel, double-click to type a value, Ctrl/Cmd-click = reset |
+| Corner grip | resize (aspect ratio kept) |
 
-* Crisp vector rendering at any size (65 %–300 %) and DPI, with Inter typography.
-* Note names glow with the energy of their pitch class.
-* Live pitch readout (note, Hz, cents) for the strongest pitch, or under the cursor.
-* Display popover: frequency or stereo colours (the original's hidden stereo mode),
-  smooth or sharp bands, persistence, and A4 tuning. Freeze button.
+Defaults: Colour Gain 2.9, Persistence 50 %, Frequency colours, Smooth bands, A4 = 440 Hz, Light theme.
 
-## Formats and platforms
+## Install
 
-| | Windows | macOS | Linux |
+Download the zip for your OS from [Releases](../../releases), then copy:
+
+| Format | Windows | macOS | Linux |
 |---|---|---|---|
-| VST3 | ✓ with UI | builds, UI pending (Cocoa view) | builds, UI pending (X11 view) |
-| CLAP | ✓ with UI | builds, UI pending | builds, UI pending |
-| AU | – | planned via the VST3 SDK AU wrapper | – |
+| VST3 | `C:\Program Files\Common Files\VST3\` | `~/Library/Audio/Plug-Ins/VST3/` | `~/.vst3/` |
+| CLAP | `C:\Program Files\Common Files\CLAP\` | `~/Library/Audio/Plug-Ins/CLAP/` | `~/.clap/` |
+| AU | n/a | `~/Library/Audio/Plug-Ins/Components/` | n/a |
+
+The plug-ins are unsigned. On macOS, run `xattr -dr com.apple.quarantine <plugin>` if the host
+refuses to load them.
 
 ## Build
 
-CMake ≥ 3.25 and a C++20 compiler. Dependencies (VST3 SDK 3.8, CLAP 1.2.6, stb_truetype,
-Inter font) are fetched at configure time.
+Requires CMake ≥ 3.25 and a C++20 compiler (MSVC 2022, Xcode 14+, GCC 11+/Clang 14+); Linux also
+needs `libx11-dev` and `libgl1-mesa-dev`. All dependencies are fetched automatically.
 
-```powershell
+```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
+# macOS AU: cmake -B build-au -G Xcode -DMODERNSPIRAL_AU=ON && cmake --build build-au --config Release --target ModernSpiral_AU
 ```
 
-Outputs: `build/VST3/Release/ModernSpiral.vst3` and `build/CLAP/.../Modern Spiral.clap`.
-CI builds and tests all three platforms on every push.
-
-## Layout
+## Architecture
 
 ```
-src/core/      SpiralCore (process + state), Params, AnalysisTap, FFT, Analyzer, ColourScience, SpiralGeometry
-src/ui/        GL loader, SDF Renderer + font atlas, SpiralPass (shader), Editor (layout/widgets/interaction)
-src/platform/  PlatformView: Win32 + WGL render thread (macOS/Linux next)
-src/vst3/      VST3 SingleComponentEffect + IPlugView
-src/clap/      CLAP plugin + gui extension
-tests/         bit-exact and analysis tests
+src/core/      format-independent: bit-exact process(), params + presets, wait-free audio tap,
+               radix-2 FFT, analyser, colour science, spiral geometry, user preferences
+src/ui/        OpenGL 3.3 loader, signed-distance vector renderer + Inter font atlas,
+               spiral fragment shader, editor (layout, widgets, text entry, themes)
+src/platform/  native child view + render thread: Win32/WGL, Cocoa/NSOpenGL, X11/GLX
+src/vst3/      VST3 SingleComponentEffect + IPlugView        (Steinberg VST3 SDK, MIT)
+src/clap/      CLAP plug-in + gui / timer extensions        (CLAP, MIT)
+tests/         bit-exact, colour, geometry and state tests
 ```
 
-Legal: independent reimplementation for interoperability and study; no code or artwork from
-the original. Inter is licensed under the SIL Open Font License 1.1.
+The audio thread does nothing but an optional `memcpy` and, while an editor is open, a copy into
+a wait-free ring buffer. Everything else (the FFT, colours, GPU drawing) runs on the editor's
+render thread.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party components are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Photosounder and Spiral are trademarks of their
+owner.

@@ -11,4 +11,6 @@ extern const unsigned char interSemiBold[];
 extern const std::size_t interSemiBoldSize;
 extern const unsigned char interBold[];
 extern const std::size_t interBoldSize;
+extern const unsigned char interBlack[];
+extern const std::size_t interBlackSize;
 }

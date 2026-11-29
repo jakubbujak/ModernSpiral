@@ -27,7 +27,9 @@ enum : GLenum
     UNSIGNED_BYTE = 0x1401, UNSIGNED_SHORT = 0x1403, FLOAT = 0x1406, FALSE_ = 0,
     ARRAY_BUFFER = 0x8892, STREAM_DRAW = 0x88E0, STATIC_DRAW = 0x88E4,
     VERTEX_SHADER = 0x8B31, FRAGMENT_SHADER = 0x8B30, COMPILE_STATUS = 0x8B81, LINK_STATUS = 0x8B82,
-    INFO_LOG_LENGTH = 0x8B84, FRAMEBUFFER_SRGB = 0x8DB9
+    INFO_LOG_LENGTH = 0x8B84, FRAMEBUFFER_SRGB = 0x8DB9,
+    FRAMEBUFFER = 0x8D40, COLOR_ATTACHMENT0 = 0x8CE0, FRAMEBUFFER_COMPLETE = 0x8CD5, RGBA8 = 0x8058,
+    TEXTURE1 = 0x84C1
 };
 
 struct Functions
@@ -75,6 +77,11 @@ struct Functions
     void (MSGL_APIENTRY* EnableVertexAttribArray) (GLuint);
     void (MSGL_APIENTRY* VertexAttribPointer) (GLuint, GLint, GLenum, GLboolean, GLsizei, const void*);
     void (MSGL_APIENTRY* DrawArrays) (GLenum, GLint, GLsizei);
+    void (MSGL_APIENTRY* GenFramebuffers) (GLsizei, GLuint*);
+    void (MSGL_APIENTRY* DeleteFramebuffers) (GLsizei, const GLuint*);
+    void (MSGL_APIENTRY* BindFramebuffer) (GLenum, GLuint);
+    void (MSGL_APIENTRY* FramebufferTexture2D) (GLenum, GLenum, GLenum, GLuint, GLint);
+    GLenum (MSGL_APIENTRY* CheckFramebufferStatus) (GLenum);
 };
 
 // Filled by load(); valid for the thread/context that called it.

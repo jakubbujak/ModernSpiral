@@ -7,8 +7,11 @@
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "pluginterfaces/vst/vsttypes.h"
+#include "pluginterfaces/vst/vstspeaker.h"
+#include "pluginterfaces/base/keycodes.h"
 
 #include <cmath>
+#include <functional>
 #include <string>
 
 #include "../core/SpiralCore.h"
@@ -67,6 +70,38 @@ private:
 
 class SpiralVst3;
 
+#if SMTG_OS_LINUX
+// Linux hosts drive plug-in timers through IRunLoop; used to run UI commands on the UI thread.
+class TimerHandler final : public FObject, public Linux::ITimerHandler
+{
+public:
+    explicit TimerHandler (std::function<void()> f) : fn (std::move (f)) {}
+    void PLUGIN_API onTimer() override { if (fn) fn(); }
+    OBJ_METHODS (TimerHandler, FObject)
+    DEFINE_INTERFACES
+        DEF_INTERFACE (Linux::ITimerHandler)
+    END_DEFINE_INTERFACES (FObject)
+    REFCOUNT_METHODS (FObject)
+private:
+    std::function<void()> fn;
+};
+#endif
+
+ms::ui::Key mapVstKey (int16 keyMsg)
+{
+    switch (keyMsg)
+    {
+        case KEY_RETURN: case KEY_ENTER: return ms::ui::Key::Enter;
+        case KEY_ESCAPE: return ms::ui::Key::Escape;
+        case KEY_BACK: return ms::ui::Key::Backspace;
+        case KEY_DELETE: return ms::ui::Key::Delete;
+        case KEY_LEFT: return ms::ui::Key::Left;
+        case KEY_RIGHT: return ms::ui::Key::Right;
+        case KEY_TAB: return ms::ui::Key::Tab;
+        default: return ms::ui::Key::NoKey;
+    }
+}
+
 // ----------------------------------------------------------------------------------------
 class SpiralView final : public CPluginView, public IPlugViewContentScaleSupport, public ms::ViewHost
 {
@@ -75,12 +110,24 @@ public:
 
     tresult PLUGIN_API isPlatformTypeSupported (FIDString type) override
     {
+        if (type == nullptr) return kResultFalse;
 #if defined(_WIN32)
         return FIDStringsEqual (type, kPlatformTypeHWND) ? kResultTrue : kResultFalse;
+#elif defined(__APPLE__)
+        return FIDStringsEqual (type, kPlatformTypeNSView) ? kResultTrue : kResultFalse;
 #else
-        (void) type;
-        return kResultFalse;   // native views for macOS/Linux come with the next platform layer
+        return FIDStringsEqual (type, kPlatformTypeX11EmbedWindowID) ? kResultTrue : kResultFalse;
 #endif
+    }
+
+    tresult PLUGIN_API onKeyDown (char16 key, int16 keyMsg, int16 modifiers) override
+    {
+        (void) modifiers;
+        if (! view) return kResultFalse;
+        const auto k = mapVstKey (keyMsg);
+        const uint32_t cp = k == ms::ui::Key::NoKey ? (uint32_t) key : 0u;
+        if (k == ms::ui::Key::NoKey && cp == 0) return kResultFalse;
+        return view->forwardKey (cp, k) ? kResultTrue : kResultFalse;
     }
 
     tresult PLUGIN_API attached (void* parent, FIDString type) override
@@ -93,11 +140,28 @@ public:
         if (contentScale <= 0.0f)
             sizeScale = view->getScale();
         updateRect();
+#if SMTG_OS_LINUX
+        if (plugFrame)
+        {
+            Linux::IRunLoop* loop = nullptr;
+            if (plugFrame->queryInterface (Linux::IRunLoop::iid, (void**) &loop) == kResultTrue && loop != nullptr)
+            {
+                runLoop = owned (loop);
+                timer = owned (new TimerHandler ([this] { if (view) view->idle(); }));
+                runLoop->registerTimer (timer, 16);
+            }
+        }
+#endif
         return CPluginView::attached (parent, type);
     }
 
     tresult PLUGIN_API removed() override
     {
+#if SMTG_OS_LINUX
+        if (runLoop && timer) runLoop->unregisterTimer (timer);
+        timer = nullptr;
+        runLoop = nullptr;
+#endif
         view.reset();
         return CPluginView::removed();
     }
@@ -179,6 +243,10 @@ private:
     SpiralVst3& plugin;
     ms::SpiralCore& core;
     std::unique_ptr<ms::PlatformView> view;
+#if SMTG_OS_LINUX
+    IPtr<Linux::IRunLoop> runLoop;
+    IPtr<TimerHandler> timer;
+#endif
     float contentScale = 0.0f;   // 0 = not provided by the host
     float sizeScale = 1.0f;      // physical px per logical px used for ViewRect sizes
 };
@@ -196,7 +264,10 @@ public:
         addAudioInput (STR16 ("Input"), SpeakerArr::kStereo);
         addAudioOutput (STR16 ("Output"), SpeakerArr::kStereo);
         for (uint32_t i = 0; i < ms::kNumParams; ++i)
+        {
             parameters.addParameter (new SpiralParameter (i));
+            EditControllerEx1::setParamNormalized (i, core.params.getNorm (i));   // user preferences
+        }
         return kResultOk;
     }
 
@@ -300,6 +371,7 @@ public:
         performEdit (id, n);
     }
     void uiEnd (uint32_t id) { endEdit (id); }
+    ms::SpiralCore& getCore() { return core; }
 
 private:
     ms::SpiralCore core;

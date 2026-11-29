@@ -46,7 +46,10 @@ struct Paint
 gl::GLuint buildProgram (const char* vs, const char* fs, std::initializer_list<const char*> attribs);
 
 enum class Align { Left, Centre, Right };
-enum class FontWeight { Regular = 0, SemiBold = 1, Bold = 2 };
+enum class FontWeight { Regular = 0, SemiBold = 1, Bold = 2, Black = 3 };
+
+// Offscreen RGBA layer (premultiplied) used to cache static parts of the UI.
+struct Layer { gl::GLuint fbo = 0, tex = 0; int w = 0, h = 0; };
 
 // GPU vector renderer: every shape is an anti-aliased signed-distance quad drawn by one shader,
 // text comes from an stb_truetype atlas. Coordinates are logical pixels (y down);
@@ -57,8 +60,15 @@ public:
     bool init();
     void shutdown();
 
-    // Bakes fonts for the given physical scale (call when the scale changes).
-    bool setScale (float physicalPerLogical);
+    // Bakes the font atlas so text drawn at (base size * uiScale) maps 1:1 to physical pixels.
+    // physicalPerLogical: display scale; uiScale: editor zoom relative to its base size.
+    bool setScale (float physicalPerLogical, float uiScale);
+
+    // Cached layers: render into a layer once, then composite it every frame (one quad).
+    bool beginLayer (Layer& l);           // binds + clears the layer (resized to the framebuffer)
+    void endLayer();                      // flushes and rebinds the window framebuffer
+    void drawLayer (const Layer& l);      // composites a layer over the current target
+    void deleteLayer (Layer& l);
 
     void begin (int fbWidth, int fbHeight);
     void flush();
@@ -81,6 +91,7 @@ public:
     void textIn (const std::string& s, Rect r, float size, FontWeight w, Color c, Align a, float tracking = 0.0f);
 
     float scale() const noexcept { return pxScale; }
+    float bakedUiScale() const noexcept { return bakedUi; }
 
 private:
     struct Vertex
@@ -100,9 +111,9 @@ private:
 
     std::vector<Vertex> verts;
     gl::GLuint program = 0, vao = 0, vbo = 0, atlas = 0;
-    gl::GLint uViewport = -1, uAtlas = -1;
+    gl::GLint uViewport = -1, uAtlas = -1, uLayer = -1;
     int fbW = 0, fbH = 0;
-    float pxScale = 1.0f, bakedScale = 0.0f;
+    float pxScale = 1.0f, bakedScale = 0.0f, bakedUi = 0.0f;
 
     struct Glyph { float x0, y0, x1, y1, u0, v0, u1, v1, advance; };
     struct Face { float size; int weight; float ascent; std::array<Glyph, 96> glyphs; };

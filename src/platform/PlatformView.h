@@ -31,5 +31,10 @@ public:
     virtual void setLogicalSize (int w, int h) = 0;
     virtual void setScaleHint (float scale) = 0;
     virtual float getScale() const = 0;
+
+    // Keys delivered by the host instead of the OS (e.g. VST3 onKeyDown). Returns true if used.
+    virtual bool forwardKey (uint32_t codepoint, ui::Key key) { (void) codepoint; (void) key; return false; }
+    // Host timer tick on the UI thread (Linux: hosts drive plug-in timers). Executes UiCommands.
+    virtual void idle() {}
 };
 } // namespace ms

@@ -61,6 +61,7 @@ private:
     {
         hostParams = static_cast<const clap_host_params*> (host->get_extension (host, CLAP_EXT_PARAMS));
         hostGui = static_cast<const clap_host_gui*> (host->get_extension (host, CLAP_EXT_GUI));
+        hostTimer = static_cast<const clap_host_timer_support*> (host->get_extension (host, CLAP_EXT_TIMER_SUPPORT));
         return true;
     }
 
@@ -137,9 +138,8 @@ private:
         if (! std::strcmp (id, CLAP_EXT_PARAMS)) return &params;
         if (! std::strcmp (id, CLAP_EXT_STATE)) return &state;
         if (! std::strcmp (id, CLAP_EXT_LATENCY)) return &latency;
-#if defined(_WIN32)
         if (! std::strcmp (id, CLAP_EXT_GUI)) return &gui;
-#endif
+        if (! std::strcmp (id, CLAP_EXT_TIMER_SUPPORT)) return &timerSupport;
         return nullptr;
     }
 
@@ -148,6 +148,7 @@ private:
     static const clap_plugin_state state;
     static const clap_plugin_latency latency;
     static const clap_plugin_gui gui;
+    static const clap_plugin_timer_support timerSupport;
 
 public:
     // ------------------------------------------------------------------ ms::ViewHost (main thread)
@@ -183,6 +184,8 @@ public:
     const clap_host* host;
     const clap_host_params* hostParams = nullptr;
     const clap_host_gui* hostGui = nullptr;
+    const clap_host_timer_support* hostTimer = nullptr;
+    clap_id timerId = CLAP_INVALID_ID;
     ms::SpiralCore core;
     std::mutex lock;
     std::deque<ParamEvent> pendingOut;
@@ -285,7 +288,14 @@ const clap_plugin_gui ClapSpiral::gui = {
     [] (const clap_plugin*, const char* api, bool floating) -> bool { return ! floating && api && ! std::strcmp (api, kGuiApi); },
     [] (const clap_plugin*, const char** api, bool* floating) -> bool { *api = kGuiApi; *floating = false; return true; },
     [] (const clap_plugin*, const char* api, bool floating) -> bool { return ! floating && api && ! std::strcmp (api, kGuiApi); },
-    [] (const clap_plugin* pl) { auto* s = static_cast<ClapSpiral*> (pl->plugin_data); s->view.reset(); },
+    [] (const clap_plugin* pl)
+    {
+        auto* s = static_cast<ClapSpiral*> (pl->plugin_data);
+        if (s->hostTimer != nullptr && s->timerId != CLAP_INVALID_ID)
+            s->hostTimer->unregister_timer (s->host, s->timerId);
+        s->timerId = CLAP_INVALID_ID;
+        s->view.reset();
+    },
     [] (const clap_plugin* pl, double sc) -> bool
     {
         auto* s = static_cast<ClapSpiral*> (pl->plugin_data);
@@ -343,12 +353,24 @@ const clap_plugin_gui ClapSpiral::gui = {
         void* parent = reinterpret_cast<void*> (window->x11);
 #endif
         s->view = ms::PlatformView::create (parent, s->core, *s, s->core.uiWidth.load(), s->core.uiHeight.load(), s->scale);
+#if defined(__linux__)
+        if (s->view && s->hostTimer != nullptr && s->timerId == CLAP_INVALID_ID)
+            s->hostTimer->register_timer (s->host, 16, &s->timerId);
+#endif
         return s->view != nullptr;
     },
     [] (const clap_plugin*, const clap_window*) -> bool { return false; },
     [] (const clap_plugin*, const char*) {},
     [] (const clap_plugin*) -> bool { return true; },
     [] (const clap_plugin*) -> bool { return true; }
+};
+
+const clap_plugin_timer_support ClapSpiral::timerSupport = {
+    [] (const clap_plugin* pl, clap_id)
+    {
+        auto* s = static_cast<ClapSpiral*> (pl->plugin_data);
+        if (s->view) s->view->idle();
+    }
 };
 
 // --- factory / entry ---------------------------------------------------------------------

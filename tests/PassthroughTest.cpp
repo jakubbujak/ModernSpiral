@@ -66,7 +66,7 @@ int main()
 {
     std::mt19937 rng (0x5b1a1u);
     int failures = 0, runs = 0;
-    ms::SpiralCore core;
+    ms::SpiralCore core { false };
     core.setEditorOpen (true);   // exercise the tap
 
     for (double sr : { 44100.0, 48000.0, 96000.0, 192000.0 })
@@ -97,7 +97,7 @@ int main()
 
     // Colour sanity: a 110 Hz sine must light up mostly red (bass), 2 kHz mostly green.
     {
-        ms::SpiralCore c2;
+        ms::SpiralCore c2 { false };
         c2.setEditorOpen (true);
         c2.setSampleRate (48000.0);
         auto measure = [&] (double hz, int& rOut, int& gOut, int& bOut)
@@ -110,6 +110,7 @@ int main()
             ms::Analyzer an;
             an.configure (48000.0);
             ms::Analyzer::Settings s;
+            s.gain = 1.0f;
             an.update (c2.tap, s);
             const auto& cols = an.colours();
             const size_t idx = (size_t) std::lround (hz * 2.0 * an.fftSize() / 48000.0);
@@ -138,7 +139,7 @@ int main()
 
     // State round trip.
     {
-        ms::SpiralCore a, b;
+        ms::SpiralCore a { false }, b { false };
         a.params.set (ms::kGain, 3.25);
         a.params.set (ms::kColourMode, 1);
         a.uiWidth = 900;

@@ -5,6 +5,7 @@
 #include <string>
 #include "AnalysisTap.h"
 #include "Params.h"
+#include "Preferences.h"
 
 namespace ms
 {
@@ -16,10 +17,29 @@ namespace ms
 class SpiralCore
 {
 public:
-    static constexpr int defaultWidth = 640, defaultHeight = 680;   // logical UI size
+    static constexpr int defaultWidth = 576, defaultHeight = 592;   // logical UI size (original window)
 
     ParamStore params;
     AnalysisTap tap;
+
+    // New instances start from the user's last used settings (global preferences file).
+    explicit SpiralCore (bool usePreferences = true)
+    {
+        if (usePreferences)
+        {
+            const std::string p = prefs::read();
+            if (! p.empty())
+                loadState (p.data(), p.size());
+            params.set (kFreeze, 0.0);   // never start frozen
+        }
+    }
+
+    // Called on the UI thread after the user changes something in the editor.
+    void savePreferences() const
+    {
+        std::string s = saveState();
+        prefs::write (s);
+    }
 
     void setSampleRate (double sr) noexcept { sampleRate.store (sr > 0.0 ? sr : 44100.0, std::memory_order_relaxed); }
     double getSampleRate() const noexcept  { return sampleRate.load (std::memory_order_relaxed); }

@@ -38,6 +38,11 @@ bool load (ProcLoader loader)
     get (f.EnableVertexAttribArray, "glEnableVertexAttribArray");
     get (f.VertexAttribPointer, "glVertexAttribPointer");
     get (f.DrawArrays, "glDrawArrays");
+    get (f.GenFramebuffers, "glGenFramebuffers");
+    get (f.DeleteFramebuffers, "glDeleteFramebuffers");
+    get (f.BindFramebuffer, "glBindFramebuffer");
+    get (f.FramebufferTexture2D, "glFramebufferTexture2D");
+    get (f.CheckFramebufferStatus, "glCheckFramebufferStatus");
     return ok;
 }
 } // namespace ms::gl

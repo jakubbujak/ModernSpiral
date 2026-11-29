@@ -14,18 +14,21 @@ namespace
             ++order;
         return order;
     }
+
+    constexpr float silenceThreshold = 1.0e-7f;
 }
 
-void SpiralAnalyzer::configure (double sr)
+bool SpiralAnalyzer::configure (double sr)
 {
     if (sr <= 0.0)
         sr = 44100.0;
 
     if (juce::exactlyEqual (sr, sampleRate) && fft != nullptr)   // exact match intended: cache key
-        return;
+        return false;
 
     sampleRate = sr;
     const int order = chooseFftOrder (sr);
+    const bool sizeChanged = (1 << order) != fftSize;
     fftSize = 1 << order;
     fft = std::make_unique<juce::dsp::FFT> (order);
 
@@ -33,7 +36,8 @@ void SpiralAnalyzer::configure (double sr)
     window.resize (n);
     inL.assign (n, 0.0f);
     inR.assign (n, 0.0f);
-    work.assign (2 * n, 0.0f);
+    fftIn.assign (n, {});
+    fftOut.assign (n, {});
     magL.assign (n / 2, 0.0f);
     magR.assign (n / 2, 0.0f);
     binWeight.resize (n / 2);
@@ -41,7 +45,8 @@ void SpiralAnalyzer::configure (double sr)
     colours.assign (n, {});
 
     // Blackman window (FUN_10002fa0), with the original 1/sqrt(N) FFT normalisation folded in.
-    const double norm = 1.0 / std::sqrt ((double) fftSize);
+    // The extra 0.5 undoes the factor of 2 from unpacking two real spectra from one complex FFT.
+    const double norm = 0.5 / std::sqrt ((double) fftSize);
     for (size_t i = 0; i < n; ++i)
     {
         const double x = juce::MathConstants<double>::twoPi * (double) i / (double) fftSize;
@@ -68,6 +73,9 @@ void SpiralAnalyzer::configure (double sr)
     lastWritePos = 0;
     idleFrames = 0;
     dark = true;
+    lastGain = -1.0f;
+    lastMode = -1;
+    return sizeChanged;
 }
 
 bool SpiralAnalyzer::update (const AnalysisTap& tap, const Settings& s)
@@ -75,10 +83,13 @@ bool SpiralAnalyzer::update (const AnalysisTap& tap, const Settings& s)
     if (fft == nullptr)
         return false;
 
+    const bool settingsChanged = ! juce::exactlyEqual (s.gain, lastGain) || s.colourMode != lastMode;
+
     if (s.freeze)
     {
-        rebuildColours (s);   // gain / colour-mode changes still apply to the frozen picture
-        return true;
+        if (settingsChanged)
+            rebuildColours (s);   // gain / colour-mode changes still apply to the frozen picture
+        return settingsChanged;
     }
 
     const auto writePos = tap.getWritePosition();
@@ -89,20 +100,24 @@ bool SpiralAnalyzer::update (const AnalysisTap& tap, const Settings& s)
     const size_t half = (size_t) fftSize / 2;
     const float decay = juce::jlimit (0.0f, 0.99f, s.decay);
 
-    // Original: after 16 frames without audio the picture is cleared.
+    // Original: after 16 frames without audio the picture is cleared (here: faded by `decay`).
     if (idleFrames > 16)
     {
         if (dark)
-            return false;
+        {
+            if (settingsChanged)
+                rebuildColours (s);
+            return settingsChanged;
+        }
 
-        bool anyLeft = false;
+        float peak = 0.0f;
         for (size_t k = 0; k < half; ++k)
         {
             magL[k] *= decay;
             magR[k] *= decay;
-            anyLeft |= (magL[k] + magR[k]) > 1.0e-9f;
+            peak = std::max (peak, magL[k] + magR[k]);
         }
-        if (! anyLeft)
+        if (! (peak > silenceThreshold))
         {
             std::fill (magL.begin(), magL.end(), 0.0f);
             std::fill (magR.begin(), magR.end(), 0.0f);
@@ -114,26 +129,54 @@ bool SpiralAnalyzer::update (const AnalysisTap& tap, const Settings& s)
 
     tap.readLatest (inL.data(), inR.data(), fftSize);
 
-    auto analyse = [&] (const std::vector<float>& in, std::vector<float>& mag)
+    // Cheap silence check before the FFT (a stopped transport often still processes zeros).
+    if (dark && ! settingsChanged && decay <= 0.0f)
     {
-        juce::FloatVectorOperations::multiply (work.data(), in.data(), window.data(), fftSize);
-        std::fill (work.begin() + fftSize, work.end(), 0.0f);
-        fft->performFrequencyOnlyForwardTransform (work.data(), true);
+        const auto rl = juce::FloatVectorOperations::findMinAndMax (inL.data(), fftSize);
+        const auto rr = juce::FloatVectorOperations::findMinAndMax (inR.data(), fftSize);
+        const float amp = juce::jmax (std::abs (rl.getStart()), std::abs (rl.getEnd()),
+                                      std::abs (rr.getStart()), std::abs (rr.getEnd()));
+        if (amp < 1.0e-9f)
+            return false;
+    }
 
-        if (decay <= 0.0f)
-        {
-            std::copy (work.begin(), work.begin() + (std::ptrdiff_t) half, mag.begin());
-        }
-        else
-        {
-            for (size_t k = 0; k < half; ++k)
-                mag[k] = std::max (work[k], mag[k] * decay);
-        }
-    };
+    // Both channels in one complex FFT: z = L + iR, then split the spectra.
+    for (size_t i = 0; i < (size_t) fftSize; ++i)
+        fftIn[i] = { inL[i] * window[i], inR[i] * window[i] };
 
-    analyse (inL, magL);
-    analyse (inR, magR);
-    dark = false;
+    fft->perform (fftIn.data(), fftOut.data(), false);
+
+    const size_t mask = (size_t) fftSize - 1;
+    float peak = 0.0f;
+    for (size_t k = 0; k < half; ++k)
+    {
+        const auto z  = fftOut[k];
+        const auto zc = std::conj (fftOut[(fftSize - k) & mask]);
+        float l = std::abs (z + zc);   // 2|X_L|, the 0.5 is in the window
+        float r = std::abs (z - zc);   // 2|X_R|
+
+        if (decay > 0.0f)
+        {
+            l = std::max (l, magL[k] * decay);
+            r = std::max (r, magR[k] * decay);
+        }
+        magL[k] = l;
+        magR[k] = r;
+        peak = std::max (peak, l + r);
+    }
+
+    // Silence (for example a stopped transport that still processes): don't redraw a black
+    // picture 60 times per second.
+    if (! (peak > silenceThreshold) && peak == peak)
+    {
+        if (dark && ! settingsChanged)
+            return false;
+        dark = true;
+    }
+    else
+    {
+        dark = false;
+    }
 
     rebuildColours (s);
     return true;
@@ -141,6 +184,9 @@ bool SpiralAnalyzer::update (const AnalysisTap& tap, const Settings& s)
 
 void SpiralAnalyzer::rebuildColours (const Settings& s)
 {
+    lastGain = s.gain;
+    lastMode = s.colourMode;
+
     const size_t half = (size_t) fftSize / 2;
     const double gain = std::max (0.0f, s.gain);
 

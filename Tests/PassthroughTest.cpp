@@ -3,7 +3,7 @@
 // Runs the real SpiralAudioProcessor (with the analysis tap active, as when the editor is open)
 // on float and double buffers containing random values, full-scale values, denormals, signed
 // zeros, infinities and NaN payloads. Then it requires output == input byte for byte.
-// It also runs the analyser and renderer on the tapped audio to check that they do not crash.
+// It also runs the analyser on the tapped audio (must not crash) and checks the spiral mapping.
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>
@@ -11,10 +11,11 @@
 #include <cstring>
 #include <limits>
 #include <random>
+#include <cmath>
 
 #include "PluginProcessor.h"
 #include "SpiralAnalyzer.h"
-#include "SpiralRenderer.h"
+#include "SpiralGeometry.h"
 
 namespace
 {
@@ -105,19 +106,47 @@ int main()
             // Analysis side on whatever ended up in the tap (includes NaN/inf): must not crash.
             SpiralAnalyzer analyzer;
             analyzer.configure (sr);
-            SpiralRenderer renderer;
-            SpiralRenderer::Geometry g;
-            g.size = 256; g.fftSize = analyzer.getFftSize(); g.sampleRate = sr;
-            renderer.setGeometry (g);
             for (int mode = 0; mode < 2; ++mode)
             {
                 SpiralAnalyzer::Settings s;
                 s.colourMode = mode;
                 s.gain = 40.0f;
-                s.decay = 0.5f;
+                s.decay = mode == 0 ? 0.0f : 0.5f;
                 analyzer.update (proc.getTap(), s);
-                renderer.render (analyzer.getColours());
+                if (analyzer.getColours().size() != (size_t) analyzer.getFftSize())
+                {
+                    std::printf ("FAIL: colour table size
+");
+                    ++failures;
+                }
             }
+        }
+    }
+
+    // Spiral mapping: C at 12 o'clock on every turn, A4 = 440 Hz reachable, 1 octave per turn.
+    {
+        const double step = spiral::turnSpacing;
+        for (int turn = 1; turn < 9; ++turn)
+        {
+            // Point straight above the centre on turn `turn`, in the middle of its band.
+            const double ny = 0.5 - step * ((double) turn - 0.5);
+            const auto info = spiral::pitchAt (0.5, ny, 440.0);
+            if (! info.valid || info.noteIndex != 0 || info.cents != 0 || info.octave != turn)
+            {
+                std::printf ("FAIL: turn %d top is not C%d (note %d oct %d ct %d)
+",
+                             turn, turn, info.noteIndex, info.octave, info.cents);
+                ++failures;
+            }
+        }
+        // A is 9/12 of a turn clockwise from C: at 270 degrees, i.e. the left side.
+        const double nxA = 0.5 - step * (4.0 + 0.75 - 0.5);   // turn 5 (octave 4), band middle
+        const auto a4 = spiral::pitchAt (nxA, 0.5, 440.0);
+        if (! a4.valid || a4.noteIndex != 9 || a4.octave != 4 || std::abs (a4.frequency - 440.0) > 0.5)
+        {
+            std::printf ("FAIL: A4 mapping (note %d oct %d f %.2f)
+", a4.noteIndex, a4.octave, a4.frequency);
+            ++failures;
         }
     }
 

@@ -64,7 +64,7 @@ set(SPIRAL_SOURCES
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/SpiralAnalyzer.cpp
-    Source/SpiralRenderer.cpp
+    Source/SpiralGL.cpp
     Source/ColourScience.cpp)
 
 target_sources(ModernSpiral PRIVATE ${SPIRAL_SOURCES})
@@ -82,6 +82,7 @@ target_link_libraries(ModernSpiral
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
+        juce::juce_opengl
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -99,7 +100,7 @@ if(MODERNSPIRAL_BUILD_TESTS)
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
         MODERNSPIRAL_TEST_BUILD=1)
     target_link_libraries(PassthroughTest PRIVATE
-        juce::juce_audio_utils juce::juce_dsp
+        juce::juce_audio_utils juce::juce_dsp juce::juce_opengl
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     enable_testing()
     add_test(NAME passthrough COMMAND PassthroughTest)

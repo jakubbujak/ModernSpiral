@@ -4,8 +4,8 @@
 #include "AnalysisTap.h"
 #include "ColourScience.h"
 
-// UI-thread spectrum analyser reproducing SpiralCM.dll's per-bin colouring.
-// It never runs on the audio thread. It pulls the latest window from the AnalysisTap.
+// Spectrum analyser reproducing SpiralCM.dll's per-bin colouring.
+// It runs on the OpenGL render thread, never on the audio thread or the message thread.
 class SpiralAnalyzer
 {
 public:
@@ -18,9 +18,11 @@ public:
     };
 
     // Picks the FFT size for `sampleRate` and rebuilds window, weights and hue tables.
-    void configure (double sampleRate);
+    // Returns true if the size changed.
+    bool configure (double sampleRate);
 
-    // Computes a new frame. Returns false if nothing changed (frozen or idle and already dark).
+    // Computes a new frame. Returns false when the colours did not change (silence that is
+    // already dark, or frozen with the same settings), so the caller can skip work.
     bool update (const AnalysisTap& tap, const Settings& settings);
 
     // One colour per half-bin (size = fftSize). Index i is the frequency i * sr / (2 * fftSize).
@@ -36,7 +38,8 @@ private:
     int fftSize = 0;
     std::unique_ptr<juce::dsp::FFT> fft;
 
-    std::vector<float> window, inL, inR, work;
+    std::vector<float> window, inL, inR;
+    std::vector<juce::dsp::Complex<float>> fftIn, fftOut;
     std::vector<float> magL, magR;        // smoothed magnitudes, size fftSize/2
     std::vector<float> binWeight;         // 0.025 * f^log10(4)
     std::vector<colour::RGBf> hue;        // size fftSize (half-bins)
@@ -45,4 +48,6 @@ private:
     uint64_t lastWritePos = 0;
     int idleFrames = 0;
     bool dark = true;
+    float lastGain = -1.0f;
+    int lastMode = -1;
 };

@@ -75,7 +75,7 @@ RGB12 shade (double amplitude, const RGBf& base) noexcept
     if (! (amplitude > 0.0))   // also rejects NaN
         return {};
 
-    const double iv = std::pow (amplitude, 1.5) * 2047.5;
+    const double iv = amplitude * std::sqrt (amplitude) * 2047.5;   // amplitude^1.5
     const int intensity = iv >= 12285.0 ? 12285 : static_cast<int> (iv);
 
     const auto fi = static_cast<float> (intensity);
@@ -127,7 +127,7 @@ RGB12 shadeStereo (double amplitude, const RGB12& lut) noexcept
     if (! (amplitude > 0.0))
         return {};
 
-    const double iv = std::pow (amplitude, 1.5) * 2047.5;
+    const double iv = amplitude * std::sqrt (amplitude) * 2047.5;   // amplitude^1.5
     const uint32_t k = iv >= 1.0e6 ? 1000000u : static_cast<uint32_t> (iv);
 
     uint32_t r = (lut.r * k) >> 12, g = (lut.g * k) >> 12, b = (lut.b * k) >> 12;

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 # No framework: plain C++ core + custom OpenGL UI, VST3 via the Steinberg SDK (MIT), CLAP via
 # the header-only CLAP SDK (MIT). Dependencies are fetched at configure time.
 
-set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum macOS version (std::filesystem)")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS architectures")
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -156,6 +156,7 @@ endif()
 
 # ---- AUv2 (macOS): Steinberg's AU wrapper around the VST3 ----------------------------------
 if(APPLE AND XCODE AND MODERNSPIRAL_AU AND SMTG_ENABLE_AUV2_BUILDS)
+    list(APPEND CMAKE_MODULE_PATH "${vst3sdk_SOURCE_DIR}/cmake/modules")
     include(SMTG_AddVST3AuV2)
     smtg_target_add_auv2(ModernSpiral_AU
         BUNDLE_NAME ModernSpiral

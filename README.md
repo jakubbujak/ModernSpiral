@@ -19,15 +19,23 @@ frequency (bass red, mids green, highs blue), or optionally the stereo position.
   ±0, ±inf, NaN and max values, for float and double, mono and stereo, many block sizes
   and sample rates.
 
+## Light on the host's UI thread
+
+* The spiral is drawn by a fragment shader on the GPU; the FFT and colour table run on
+  JUCE's OpenGL render thread. The host UI thread (e.g. FL Studio's) only triggers frames
+  and repaints the static panel when it changes.
+* One complex FFT analyses both channels. Silence, idle and freeze skip the work, and
+  idle probing drops to 15 Hz.
+
 ## Improvements over the original
 
 | Original (2013/2018) | Modern Spiral |
 |---|---|
 | Fixed 576×592 window, Windows-only 32-bit VST2 | Freely resizable (60 %–400 %), HiDPI aware, VST3 / AU / LV2 / Standalone, Win / macOS (universal) / Linux |
-| Redraws only when the host calls `process()` ("set your buffer < 40 ms" warning) | UI is decoupled from the host buffer and synced to the display at up to 60 fps |
+| Redraws only when the host calls `process()` ("set your buffer < 40 ms" warning) | Up to 60 fps regardless of buffer size; GPU rendering, analysis off the UI thread |
 | Semaphore between audio and UI threads | Wait-free ring buffer |
 | One knob (Colour Gain) | Colour Gain plus persistence, freeze, smooth/sharp bands, stereo colours, A4 tuning (all visual only) |
-| Bitmap knobs and fonts | Vector UI |
+| Bitmap knobs and fonts | Same layout (panel, bezel, note ring, corner knob), redrawn as crisp vector UI; extras behind a cog |
 
 ## Build
 
@@ -53,9 +61,10 @@ or `~/.vst3` (Linux).
 ```
 Source/AnalysisTap.h        wait-free audio -> UI sample tap
 Source/PluginProcessor.*    read-only processor, parameters, state
-Source/SpiralAnalyzer.*     Blackman window + FFT + per-bin colour (UI thread)
+Source/SpiralAnalyzer.*     Blackman window + FFT + per-bin colour (GL thread)
 Source/ColourScience.*      equal-luminance hue wheel, highlight spill, gamma
-Source/SpiralRenderer.*     per-pixel spiral LUT (4 Q15 taps/pixel), pitch readout
+Source/SpiralGL.*           OpenGL 3.2 renderer: colour texture + spiral fragment shader
+Source/SpiralGeometry.h     spiral mapping (CPU copy for the pitch readout)
 Source/PluginEditor.*       scalable UI
 Tests/PassthroughTest.cpp   bit-exact verification
 ```

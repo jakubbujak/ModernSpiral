@@ -115,8 +115,7 @@ int main()
                 analyzer.update (proc.getTap(), s);
                 if (analyzer.getColours().size() != (size_t) analyzer.getFftSize())
                 {
-                    std::printf ("FAIL: colour table size
-");
+                    std::printf ("FAIL: colour table size\n");
                     ++failures;
                 }
             }
@@ -133,8 +132,7 @@ int main()
             const auto info = spiral::pitchAt (0.5, ny, 440.0);
             if (! info.valid || info.noteIndex != 0 || info.cents != 0 || info.octave != turn)
             {
-                std::printf ("FAIL: turn %d top is not C%d (note %d oct %d ct %d)
-",
+                std::printf ("FAIL: turn %d top is not C%d (note %d oct %d ct %d)\n",
                              turn, turn, info.noteIndex, info.octave, info.cents);
                 ++failures;
             }
@@ -144,8 +142,7 @@ int main()
         const auto a4 = spiral::pitchAt (nxA, 0.5, 440.0);
         if (! a4.valid || a4.noteIndex != 9 || a4.octave != 4 || std::abs (a4.frequency - 440.0) > 0.5)
         {
-            std::printf ("FAIL: A4 mapping (note %d oct %d f %.2f)
-", a4.noteIndex, a4.octave, a4.frequency);
+            std::printf ("FAIL: A4 mapping (note %d oct %d f %.2f)\n", a4.noteIndex, a4.octave, a4.frequency);
             ++failures;
         }
     }

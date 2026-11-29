@@ -151,7 +151,7 @@ bool SpiralAnalyzer::update (const AnalysisTap& tap, const Settings& s)
     for (size_t k = 0; k < half; ++k)
     {
         const auto z  = fftOut[k];
-        const auto zc = std::conj (fftOut[(fftSize - k) & mask]);
+        const auto zc = std::conj (fftOut[((size_t) fftSize - k) & mask]);
         float l = std::abs (z + zc);   // 2|X_L|, the 0.5 is in the window
         float r = std::abs (z - zc);   // 2|X_R|
 
@@ -167,7 +167,7 @@ bool SpiralAnalyzer::update (const AnalysisTap& tap, const Settings& s)
 
     // Silence (for example a stopped transport that still processes): don't redraw a black
     // picture 60 times per second.
-    if (! (peak > silenceThreshold) && peak == peak)
+    if (! (peak > silenceThreshold) && ! std::isnan (peak))
     {
         if (dark && ! settingsChanged)
             return false;

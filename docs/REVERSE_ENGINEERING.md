@@ -118,8 +118,8 @@ photosounder.com and computermusic.co.uk.
   `juce::dsp::FFT` (vDSP / IPP / fallback).
 * The redraw rate does not depend on the host buffer. The UI timer pulls from a lock-free
   ring at 60 Hz, so the original "low frame rate" problem is gone.
-* LUT resolution follows the physical size of the editor. The window can be resized and
-  is DPI aware.
+* No per-pixel LUT: the spiral mapping runs in a fragment shader at native resolution
+  (OpenGL 3.2), and the FFT runs on the GL thread. The window can be resized and is DPI aware.
 * New visual options, all off by default so the original look is unchanged: stereo
   colour mode, persistence (decay), freeze, A4 reference tuning, sharp or smooth bands.
 * `processBlock` never writes to the buffer, and double precision is supported natively.

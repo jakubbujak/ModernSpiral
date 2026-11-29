@@ -14,7 +14,8 @@ Every address below is a Ghidra virtual address in the original image (base `0x1
   (observed: `FUN_100158e0` called from `FUN_1000f040` @ `0x1000f13a..0x1000f16f`).
 * Fixed window 576 x 592 px, software framebuffer of 64-bit pixels holding three 12-bit
   **linear** channels (R in high dword bits 0-11, G in low dword bits 12-23, B in bits 0-11).
-  `FUN_1000e510` converts it to a 24-bit BGR DIB through a 4096-entry gamma LUT.
+  `FUN_1000e510` converts it to a 24-bit BGR DIB through a 4096-entry LUT built by
+  `FUN_1000e440`: the exact sRGB transfer (`x * 12.92` below 0.0031308, else `1.055 x^(1/2.4) - 0.055`).
 * Spiral drawing area is 512 x 512 px at offset (+0x28, +0x2c) in that framebuffer.
 * Embedded PNG resources: 3 font atlases (12/15/48 px), knob filmstrip (60x60, 192 frames),
   shadow, Computer Music logo, Photosounder Spiral logo. The rest of the UI is procedural
@@ -63,7 +64,7 @@ output white.
 ```
 f      = max(1, i * 0.5 * sr / N)                // i = half-bin index
 t      = (ln f - ln 20) / (ln 22000 - ln 20)     // 0..1 over 20 Hz..22 kHz
-hue    = 2.5 * 2^t                               // 2.5 .. 5.0, period 3
+hue    = 2.5 * t^2                               // 0 .. 2.5, period 3  (x87 pow(ST1=t, ST0=2))
 for c in 0..2:                                   // R, G, B
     x = wrap(hue - c) into [-1, 2], clamp to [-1, 1]
     v = |x| <= 0.5 ? 1 : Lstar_inv((1 - |x|) * 2)   // CIE L* -> Y
@@ -72,8 +73,12 @@ scale  = k * L / (0.125 v_R + 0.68 v_G + 0.195 v_B)  // L = 1/3, saturation = 1
 rgb    = scale * v
 ```
 
-Result: about 126 Hz is pure red, about 2.8 kHz is pure green, 22 kHz is pure blue. All hues
-have the same perceived luminance.
+Result: bass is red (hue 0 at 20 Hz), about 460 Hz is yellow, about 1.7 kHz is pure green,
+about 10 kHz is pure blue and 22 kHz turns magenta. All hues have the same perceived luminance.
+
+Correction (second pass): the first reading took the x87 helper at 0x10042b90 as `ST0^ST1`.
+Three independent call sites (the f^log10(4) tilt, the 10^x pitch mapping and the sRGB LUT's
+x^(1/2.4)) prove it computes `ST1^ST0`, so the hue is `2.5 * t^2`, not `2.5 * 2^t`.
 
 ### Stereo colour mode (present but forced off in the CM build)
 
@@ -113,6 +118,8 @@ LUT. Note names: `C C# D D# E F F# G G# A A# B` (`0x1004a720`). Hot zones open
 photosounder.com and computermusic.co.uk.
 
 ## 7. Choices in the modern rebuild (not in the original)
+
+* Framework-free: plain C++ core, own FFT, own OpenGL renderer; VST3 SDK and CLAP wrappers.
 
 * Power-of-two FFT (8192 at 44.1/48 kHz, about the same 0.17-0.18 s window), so it can use
   `juce::dsp::FFT` (vDSP / IPP / fallback).

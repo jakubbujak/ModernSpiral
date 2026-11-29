@@ -215,7 +215,7 @@ private:
     void drainIfNeeded()
     {
         // Tell the UI thread there are commands; it executes them in WM_DRAIN.
-        UiCommand c;
+        ui::UiCommand c;
         bool any = false;
         while (editor.popCommand (c)) { pending.push (c); any = true; }
         if (any) PostMessageW (hwnd, WM_DRAIN, 0, 0);
@@ -225,22 +225,22 @@ private:
     struct PendingQueue
     {
         std::mutex m;
-        std::deque<UiCommand> q;
-        void push (const UiCommand& c) { std::lock_guard<std::mutex> g (m); q.push_back (c); }
-        bool pop (UiCommand& c) { std::lock_guard<std::mutex> g (m); if (q.empty()) return false; c = q.front(); q.pop_front(); return true; }
+        std::deque<ui::UiCommand> q;
+        void push (const ui::UiCommand& c) { std::lock_guard<std::mutex> g (m); q.push_back (c); }
+        bool pop (ui::UiCommand& c) { std::lock_guard<std::mutex> g (m); if (q.empty()) return false; c = q.front(); q.pop_front(); return true; }
     } pending;
 
     void drain()
     {
-        UiCommand c;
+        ui::UiCommand c;
         while (pending.pop (c))
         {
             switch (c.type)
             {
-                case UiCommand::BeginEdit: host.beginEdit (c.id); break;
-                case UiCommand::PerformEdit: host.performEdit (c.id, c.plain); break;
-                case UiCommand::EndEdit: host.endEdit (c.id); break;
-                case UiCommand::Resize:
+                case ui::UiCommand::BeginEdit: host.beginEdit (c.id); break;
+                case ui::UiCommand::PerformEdit: host.performEdit (c.id, c.plain); break;
+                case ui::UiCommand::EndEdit: host.endEdit (c.id); break;
+                case ui::UiCommand::Resize:
                     if (host.requestResize (c.width, c.height))
                         setLogicalSize (c.width, c.height);
                     break;

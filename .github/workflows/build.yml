@@ -13,7 +13,7 @@ jobs:
         include:
           - { os: windows-latest, name: windows, jobs: 4 }
           - { os: macos-latest,   name: macos,   jobs: 3 }
-          - { os: ubuntu-22.04,   name: linux,   jobs: 2 }   # 22.04: older glibc, wider distro support
+          - { os: ubuntu-22.04,   name: linux,   jobs: 2 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
 
@@ -24,14 +24,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libjack-jackd2-dev libx11-dev \
-            libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
-            libxrender-dev libfreetype6-dev libfontconfig1-dev libgl1-mesa-dev
+          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev cmake
 
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build
+      - name: Build (VST3 + Steinberg validator, CLAP, tests)
         run: cmake --build build --config Release --parallel ${{ matrix.jobs }}
 
       - name: Bit-exact pass-through test
@@ -42,11 +40,6 @@ jobs:
         with:
           name: ModernSpiral-${{ matrix.name }}
           path: |
-            build/ModernSpiral_artefacts/Release/VST3
-            build/ModernSpiral_artefacts/Release/AU
-            build/ModernSpiral_artefacts/Release/LV2
-            build/ModernSpiral_artefacts/Release/Standalone
-            build/ModernSpiral_artefacts/VST3
-            build/ModernSpiral_artefacts/LV2
-            build/ModernSpiral_artefacts/Standalone
+            build/VST3
+            build/CLAP
           if-no-files-found: warn

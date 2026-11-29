@@ -57,21 +57,27 @@ jobs:
         run: cmake -B build-au -G Xcode -DMODERNSPIRAL_AU=ON -DSMTG_RUN_VST_VALIDATOR=OFF -DSMTG_CODE_SIGN_IDENTITY_MAC=- -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY=-
       - name: Build AU
         run: cmake --build build-au --config Release --target ModernSpiral_AU -- -quiet
-      - name: Locate component
-        run: find build-au -name "*.component" -maxdepth 5 -print
+      - name: Package self-contained component
+        run: |
+          src="$(find build-au -name 'ModernSpiral.component' -maxdepth 5 -type d | head -1)"
+          echo "built: $src"
+          mkdir -p au-dist
+          cp -RL "$src" au-dist/   # dereference the embedded plugin.vst3 link
+          codesign --force --deep -s - au-dist/ModernSpiral.component
       - name: auval
         continue-on-error: true
         run: |
+          rm -rf ~/Library/Audio/Plug-Ins/Components/ModernSpiral.component
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R "$(find build-au -name '*.component' -maxdepth 5 | head -1)" ~/Library/Audio/Plug-Ins/Components/
+          cp -R au-dist/ModernSpiral.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
           auval -v aufx Spir Mspr
       - name: Upload AU
         uses: actions/upload-artifact@v4
         with:
           name: ModernSpiral-macos-au
-          path: build-au/**/*.component
-          if-no-files-found: warn
+          path: au-dist
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
